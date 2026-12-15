@@ -118,7 +118,7 @@ class BezelBulgeOverlayView(
     }
 
     /**
-     * Triggers press (`ACTION_DOWN`) or release (`ACTION_UP` / `ACTION_CANCEL`) spring animation
+     * Triggers press (`ACTION_DOWN`) or release (`ACTION_UP`) spring animation
      * for one of the three supported hardware keys.
      */
     fun onHardwareKeyEvent(keyCode: Int, action: Int) {
@@ -126,7 +126,7 @@ class BezelBulgeOverlayView(
 
         val isDown = when (action) {
             KeyEvent.ACTION_DOWN -> true
-            KeyEvent.ACTION_UP, KeyEvent.ACTION_CANCEL -> false
+            KeyEvent.ACTION_UP -> false
             else -> return
         }
 
