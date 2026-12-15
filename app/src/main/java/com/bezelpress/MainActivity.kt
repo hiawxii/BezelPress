@@ -1,18 +1,21 @@
 package com.bezelpress
 
-import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,12 +26,21 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Sync
@@ -42,6 +54,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,9 +69,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,16 +85,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.bezelpress.overlay.BezelBulgeOverlayView
 import com.bezelpress.ui.theme.BezelPressTheme
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -98,21 +116,12 @@ class MainActivity : ComponentActivity() {
                     isModuleActivated = moduleActive,
                     isWorldReadable = worldReadableOk,
                     onSaveAndSync = { updated ->
-                        BezelConfig.saveToPrefs(prefs, updated)
-                        sendReloadBroadcast(updated)
+                        updated.saveToPreferences(this)
+                        BezelConfig.sendReloadBroadcast(this, updated)
                     }
                 )
             }
         }
-    }
-
-    private fun sendReloadBroadcast(config: BezelConfig) {
-        val intent = Intent(BezelConfig.ACTION_RELOAD_CONFIG).apply {
-            setPackage(BezelConfig.SYSTEMUI_PACKAGE)
-            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-            config.writeToIntent(this)
-        }
-        sendBroadcast(intent)
     }
 }
 
@@ -125,6 +134,7 @@ private fun BezelPressScreen(
     onSaveAndSync: (BezelConfig) -> Unit
 ) {
     var config by remember { mutableStateOf(initialConfig) }
+    var isDarkPreview by remember { mutableStateOf(true) }
     var previewOverlayView by remember { mutableStateOf<BezelBulgeOverlayView?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -222,8 +232,10 @@ private fun BezelPressScreen(
                 isWorldReadable = isWorldReadable
             )
 
-            InteractivePhonePreviewCard(
+            LivePreviewCard(
                 config = config,
+                isDarkPreview = isDarkPreview,
+                onPreviewThemeChanged = { isDarkPreview = it },
                 onOverlayCreated = { previewOverlayView = it },
                 onTestKeyEvent = { keyCode, action ->
                     previewOverlayView?.onHardwareKeyEvent(keyCode, action)
@@ -291,6 +303,12 @@ private fun BezelPressScreen(
                     }
                 }
             }
+
+            // Outline & Feathered Glow Customization Card
+            OutlineAndGlowCard(
+                config = config,
+                onConfigChange = { config = it }
+            )
 
             // Button Vertical Position Calibration
             ElevatedCard(
@@ -366,20 +384,13 @@ private fun BezelPressScreen(
 
                     CalibrationSlider(
                         label = "Spring Speed",
-                        valueText = String.format("%.2fx", config.springSpeed),
+                        valueText = String.format(Locale.US, "%.2fx", config.springSpeed),
                         value = config.springSpeed,
                         valueRange = 0.5f..2.0f,
                         onValueChange = { config = config.copy(springSpeed = it) }
                     )
 
                     HorizontalDivider()
-
-                    ToggleRow(
-                        title = "Subtle Edge Rim Highlight",
-                        subtitle = "1dp soft inner sheen along the curved bezel indentation",
-                        checked = config.showRimHighlight,
-                        onCheckedChange = { config = config.copy(showRimHighlight = it) }
-                    )
 
                     ToggleRow(
                         title = "Micro-Haptic Tick",
@@ -391,6 +402,291 @@ private fun BezelPressScreen(
             }
 
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun OutlineAndGlowCard(
+    config: BezelConfig,
+    onConfigChange: (BezelConfig) -> Unit
+) {
+    var showCustomSliders by remember { mutableStateOf(false) }
+
+    val hsvInitial = remember(config.rimColorArgb) {
+        FloatArray(3).also { AndroidColor.colorToHSV(config.rimColorArgb, it) }
+    }
+    var hue by remember { mutableFloatStateOf(hsvInitial[0]) }
+    var saturation by remember { mutableFloatStateOf(hsvInitial[1]) }
+    var brightness by remember { mutableFloatStateOf(hsvInitial[2].coerceAtLeast(0.20f)) }
+
+    // Keep HSV sliders synced when a preset chip or reset updates rimColorArgb
+    LaunchedEffect(config.rimColorArgb) {
+        val currentFromSliders = AndroidColor.HSVToColor(floatArrayOf(hue, saturation, brightness))
+        if ((currentFromSliders and 0x00FFFFFF) != (config.rimColorArgb and 0x00FFFFFF)) {
+            val out = FloatArray(3)
+            AndroidColor.colorToHSV(config.rimColorArgb, out)
+            hue = out[0]
+            saturation = out[1]
+            brightness = out[2].coerceAtLeast(0.20f)
+        }
+    }
+
+    val activeHex = remember(config.rimColorArgb) {
+        String.format(Locale.US, "#%06X", config.rimColorArgb and 0x00FFFFFF)
+    }
+
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SectionHeader(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Outline & Feathered Glow",
+                subtitle = "Keep the bezel bulge visible on dark mode screens & wallpapers"
+            )
+
+            ToggleRow(
+                title = "Enable Rim Outline",
+                subtitle = "Draw an illuminated accent curve along the black bulge edge",
+                checked = config.showRimHighlight,
+                onCheckedChange = { onConfigChange(config.copy(showRimHighlight = it)) }
+            )
+
+            AnimatedVisibility(visible = config.showRimHighlight) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    HorizontalDivider()
+
+                    // Preset Color Header + Active Color Swatch Pill
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Outline Color",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(config.rimColorArgb))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            )
+                            Text(
+                                text = activeHex,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    // Horizontal Row of 10 Color Preset Chips
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        items(BezelConfig.OUTLINE_COLOR_PRESETS, key = { it.name }) { preset ->
+                            val isSelected =
+                                (config.rimColorArgb and 0x00FFFFFF) == (preset.argb and 0x00FFFFFF)
+                            val swatchColor = Color(preset.argb)
+                            val checkTint = if (swatchColor.luminance() > 0.55f) {
+                                Color.Black
+                            } else {
+                                Color.White
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onConfigChange(config.copy(rimColorArgb = preset.argb))
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                border = if (isSelected) {
+                                    androidx.compose.foundation.BorderStroke(
+                                        1.5.dp,
+                                        MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    null
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .border(
+                                                1.dp,
+                                                Color.White.copy(alpha = 0.35f),
+                                                CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = checkTint,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = preset.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Expandable Fine-Tuning HSV Custom Color Sliders
+                    TextButton(
+                        onClick = { showCustomSliders = !showCustomSliders },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (showCustomSliders) {
+                                "Hide Custom Color Sliders"
+                            } else {
+                                "Fine-Tune Custom Color (HSV)"
+                            },
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (showCustomSliders) {
+                                Icons.Rounded.ExpandLess
+                            } else {
+                                Icons.Rounded.ExpandMore
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showCustomSliders) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CalibrationSlider(
+                                label = "Hue",
+                                valueText = "${hue.roundToInt()}°",
+                                value = hue,
+                                valueRange = 0f..360f,
+                                onValueChange = { newHue ->
+                                    hue = newHue
+                                    // Lift saturation slightly if currently neutral white/gray so Hue moves visibly
+                                    val effectiveSat = if (saturation < 0.05f) 0.85f else saturation
+                                    saturation = effectiveSat
+                                    val argb = AndroidColor.HSVToColor(
+                                        floatArrayOf(hue, saturation, brightness)
+                                    )
+                                    onConfigChange(config.copy(rimColorArgb = argb))
+                                }
+                            )
+                            CalibrationSlider(
+                                label = "Saturation",
+                                valueText = "${(saturation * 100f).roundToInt()}%",
+                                value = saturation,
+                                valueRange = 0f..1f,
+                                onValueChange = { newSat ->
+                                    saturation = newSat
+                                    val argb = AndroidColor.HSVToColor(
+                                        floatArrayOf(hue, saturation, brightness)
+                                    )
+                                    onConfigChange(config.copy(rimColorArgb = argb))
+                                }
+                            )
+                            CalibrationSlider(
+                                label = "Color Brightness",
+                                valueText = "${(brightness * 100f).roundToInt()}%",
+                                value = brightness,
+                                valueRange = 0.20f..1f,
+                                onValueChange = { newVal ->
+                                    brightness = newVal
+                                    val argb = AndroidColor.HSVToColor(
+                                        floatArrayOf(hue, saturation, brightness)
+                                    )
+                                    onConfigChange(config.copy(rimColorArgb = argb))
+                                }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Thickness Slider: 0.5 dp .. 6.0 dp
+                    CalibrationSlider(
+                        label = "Outline Thickness",
+                        valueText = String.format(Locale.US, "%.1f dp", config.rimThicknessDp),
+                        value = config.rimThicknessDp,
+                        valueRange = BezelConfig.MIN_RIM_THICKNESS_DP..BezelConfig.MAX_RIM_THICKNESS_DP,
+                        onValueChange = { onConfigChange(config.copy(rimThicknessDp = it)) }
+                    )
+
+                    // Opacity / Brightness Slider: 10% .. 100%
+                    CalibrationSlider(
+                        label = "Outline Opacity / Brightness",
+                        valueText = "${(config.rimOpacity * 100f).roundToInt()}%",
+                        value = config.rimOpacity,
+                        valueRange = BezelConfig.MIN_RIM_OPACITY..BezelConfig.MAX_RIM_OPACITY,
+                        onValueChange = { onConfigChange(config.copy(rimOpacity = it)) }
+                    )
+
+                    // Feathering / Glow ("Растушёвка") Slider: 0.0 dp .. 18.0 dp
+                    CalibrationSlider(
+                        label = "Feathering / Glow",
+                        valueText = if (config.rimGlowDp < 0.1f) {
+                            "Crisp (0.0 dp)"
+                        } else {
+                            String.format(Locale.US, "%.1f dp", config.rimGlowDp)
+                        },
+                        value = config.rimGlowDp,
+                        valueRange = BezelConfig.MIN_RIM_GLOW_DP..BezelConfig.MAX_RIM_GLOW_DP,
+                        onValueChange = { onConfigChange(config.copy(rimGlowDp = it)) }
+                    )
+                }
+            }
         }
     }
 }
@@ -458,11 +754,25 @@ private fun ModuleStatusBanner(
 }
 
 @Composable
-private fun InteractivePhonePreviewCard(
+private fun LivePreviewCard(
     config: BezelConfig,
+    isDarkPreview: Boolean,
+    onPreviewThemeChanged: (Boolean) -> Unit,
     onOverlayCreated: (BezelBulgeOverlayView) -> Unit,
     onTestKeyEvent: (Int, Int) -> Unit
 ) {
+    val screenBackgroundColor = if (isDarkPreview) Color(0xFF050608) else Color(0xFFF8FAFC)
+    val placeholderTextColor = if (isDarkPreview) {
+        Color.White.copy(alpha = 0.22f)
+    } else {
+        Color.Black.copy(alpha = 0.22f)
+    }
+    val placeholderCardColor = if (isDarkPreview) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        Color.Black.copy(alpha = 0.05f)
+    }
+
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp)
@@ -479,16 +789,44 @@ private fun InteractivePhonePreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Live Edge Preview",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Press or hold a test button to feel the spring physics",
+                        text = "Hold test buttons to animate spring physics",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Dark (#050608) / Light (#F8FAFC) Screen Preview Toggle
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = isDarkPreview,
+                        onClick = { onPreviewThemeChanged(true) },
+                        label = { Text("Dark", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DarkMode,
+                                contentDescription = "Dark screen preview",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    )
+                    FilterChip(
+                        selected = !isDarkPreview,
+                        onClick = { onPreviewThemeChanged(false) },
+                        label = { Text("Light", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.LightMode,
+                                contentDescription = "Light screen preview",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     )
                 }
             }
@@ -496,7 +834,7 @@ private fun InteractivePhonePreviewCard(
             // Miniature Phone Frame with real BezelBulgeOverlayView embedded
             Box(
                 modifier = Modifier
-                    .height(270.dp)
+                    .height(276.dp)
                     .aspectRatio(0.49f),
                 contentAlignment = Alignment.Center
             ) {
@@ -521,10 +859,10 @@ private fun InteractivePhonePreviewCard(
 
                     drawHardwarePill(config.volUpYPercent, 22f, Color(0xFF94A3B8))
                     drawHardwarePill(config.volDownYPercent, 22f, Color(0xFF94A3B8))
-                    drawHardwarePill(config.powerYPercent, 18f, Color(0xFF38BDF8))
+                    drawHardwarePill(config.powerYPercent, 18f, Color(config.rimColorArgb))
                 }
 
-                // Phone Bezel & Bright Screen Interior so the AMOLED black bulge contrasts clearly
+                // Phone Bezel & Switchable Dark (#050608) / Light (#F8FAFC) Screen Interior
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -534,16 +872,38 @@ private fun InteractivePhonePreviewCard(
                         .border(2.dp, Color(0xFF334155), RoundedCornerShape(24.dp))
                         .padding(5.dp)
                         .clip(RoundedCornerShape(19.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF38BDF8),
-                                    Color(0xFF6366F1),
-                                    Color(0xFFEC4899)
-                                )
-                            )
-                        )
+                        .background(screenBackgroundColor)
                 ) {
+                    // Subtle mock UI elements inside the miniature display for spatial realism
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 26.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(placeholderTextColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(placeholderCardColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(placeholderCardColor)
+                        )
+                    }
+
                     // Punch-hole camera indicator
                     Box(
                         modifier = Modifier
@@ -554,7 +914,7 @@ private fun InteractivePhonePreviewCard(
                             .background(Color.Black)
                     )
 
-                    // Real BezelBulgeOverlayView executing exact SystemUI Bezier & SpringAnimation code
+                    // Real BezelBulgeOverlayView executing exact SystemUI Bezier, Glow & Spring code
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
