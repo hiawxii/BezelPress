@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BezelPress</string>
+    <string name="xposed_description">Elastic iOS-style black bezel edge indentation on hardware Volume &amp; Power button presses.</string>
+</resources>
