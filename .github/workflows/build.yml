@@ -21,10 +21,11 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Accept Android SDK Licenses & Install Platform
+      - name: Install Android 16 (API 36) Platform & Build Tools
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Set up Gradle 9.1.0
         uses: gradle/actions/setup-gradle@v4
