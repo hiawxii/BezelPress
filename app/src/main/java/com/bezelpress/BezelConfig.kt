@@ -16,8 +16,14 @@ enum class ScreenEdge(val key: String) {
     }
 }
 
+data class OutlineColorPreset(
+    val name: String,
+    val argb: Int
+)
+
 /**
- * Complete calibration configuration shared between the companion UI and SystemUI overlay.
+ * Complete calibration & visual customization configuration shared between the companion UI
+ * and the SystemUI overlay.
  * Default Y-positions are calibrated for the iQOO Neo9 right-edge hardware button layout.
  */
 data class BezelConfig(
@@ -30,6 +36,10 @@ data class BezelConfig(
     val bulgeSpreadDp: Float = 96f,
     val springSpeed: Float = 1.0f,
     val showRimHighlight: Boolean = true,
+    val rimColorArgb: Int = DEFAULT_RIM_COLOR_ARGB,
+    val rimThicknessDp: Float = DEFAULT_RIM_THICKNESS_DP,
+    val rimOpacity: Float = DEFAULT_RIM_OPACITY,
+    val rimGlowDp: Float = DEFAULT_RIM_GLOW_DP,
     val hapticTick: Boolean = false
 ) {
     fun sanitized(): BezelConfig = copy(
@@ -38,20 +48,36 @@ data class BezelConfig(
         powerYPercent = powerYPercent.coerceIn(0.05f, 0.95f),
         bulgeDepthDp = bulgeDepthDp.coerceIn(4f, 28f),
         bulgeSpreadDp = bulgeSpreadDp.coerceIn(40f, 160f),
-        springSpeed = springSpeed.coerceIn(0.5f, 2.0f)
+        springSpeed = springSpeed.coerceIn(0.5f, 2.0f),
+        // Always normalize stored RGB color to opaque; alpha is controlled by rimOpacity
+        rimColorArgb = (0xFF shl 24) or (rimColorArgb and 0x00FFFFFF),
+        rimThicknessDp = rimThicknessDp.coerceIn(MIN_RIM_THICKNESS_DP, MAX_RIM_THICKNESS_DP),
+        rimOpacity = rimOpacity.coerceIn(MIN_RIM_OPACITY, MAX_RIM_OPACITY),
+        rimGlowDp = rimGlowDp.coerceIn(MIN_RIM_GLOW_DP, MAX_RIM_GLOW_DP)
     )
 
+    fun saveToPreferences(context: Context): Boolean {
+        val (prefs, worldReadable) = getWritablePrefs(context)
+        saveToPrefs(prefs, this)
+        return worldReadable
+    }
+
     fun writeToIntent(intent: Intent): Intent = intent.apply {
-        putExtra(KEY_ENABLED, enabled)
-        putExtra(KEY_EDGE, edge.key)
-        putExtra(KEY_VOL_UP_Y, volUpYPercent)
-        putExtra(KEY_VOL_DOWN_Y, volDownYPercent)
-        putExtra(KEY_POWER_Y, powerYPercent)
-        putExtra(KEY_BULGE_DEPTH_DP, bulgeDepthDp)
-        putExtra(KEY_BULGE_SPREAD_DP, bulgeSpreadDp)
-        putExtra(KEY_SPRING_SPEED, springSpeed)
-        putExtra(KEY_RIM_HIGHLIGHT, showRimHighlight)
-        putExtra(KEY_HAPTIC_TICK, hapticTick)
+        val clean = sanitized()
+        putExtra(KEY_ENABLED, clean.enabled)
+        putExtra(KEY_EDGE, clean.edge.key)
+        putExtra(KEY_VOL_UP_Y, clean.volUpYPercent)
+        putExtra(KEY_VOL_DOWN_Y, clean.volDownYPercent)
+        putExtra(KEY_POWER_Y, clean.powerYPercent)
+        putExtra(KEY_BULGE_DEPTH_DP, clean.bulgeDepthDp)
+        putExtra(KEY_BULGE_SPREAD_DP, clean.bulgeSpreadDp)
+        putExtra(KEY_SPRING_SPEED, clean.springSpeed)
+        putExtra(KEY_RIM_HIGHLIGHT, clean.showRimHighlight)
+        putExtra(KEY_RIM_COLOR, clean.rimColorArgb)
+        putExtra(KEY_RIM_THICKNESS_DP, clean.rimThicknessDp)
+        putExtra(KEY_RIM_OPACITY, clean.rimOpacity)
+        putExtra(KEY_RIM_GLOW_DP, clean.rimGlowDp)
+        putExtra(KEY_HAPTIC_TICK, clean.hapticTick)
     }
 
     companion object {
@@ -74,7 +100,36 @@ data class BezelConfig(
         const val KEY_BULGE_SPREAD_DP = "bulge_spread_dp"
         const val KEY_SPRING_SPEED = "spring_speed"
         const val KEY_RIM_HIGHLIGHT = "show_rim_highlight"
+        const val KEY_RIM_COLOR = "rim_color_argb"
+        const val KEY_RIM_THICKNESS_DP = "rim_thickness_dp"
+        const val KEY_RIM_OPACITY = "rim_opacity"
+        const val KEY_RIM_GLOW_DP = "rim_glow_dp"
         const val KEY_HAPTIC_TICK = "haptic_tick"
+
+        const val DEFAULT_RIM_COLOR_ARGB: Int = 0xFF00E5FF.toInt()
+        const val DEFAULT_RIM_THICKNESS_DP: Float = 1.6f
+        const val DEFAULT_RIM_OPACITY: Float = 0.78f
+        const val DEFAULT_RIM_GLOW_DP: Float = 6.0f
+
+        const val MIN_RIM_THICKNESS_DP: Float = 0.5f
+        const val MAX_RIM_THICKNESS_DP: Float = 6.0f
+        const val MIN_RIM_OPACITY: Float = 0.10f
+        const val MAX_RIM_OPACITY: Float = 1.00f
+        const val MIN_RIM_GLOW_DP: Float = 0.0f
+        const val MAX_RIM_GLOW_DP: Float = 18.0f
+
+        val OUTLINE_COLOR_PRESETS: List<OutlineColorPreset> = listOf(
+            OutlineColorPreset("Cyan", 0xFF00E5FF.toInt()),
+            OutlineColorPreset("White", 0xFFFFFFFF.toInt()),
+            OutlineColorPreset("Ice Blue", 0xFF7DD3FC.toInt()),
+            OutlineColorPreset("Neon Green", 0xFF39FF14.toInt()),
+            OutlineColorPreset("Gold", 0xFFFFD54F.toInt()),
+            OutlineColorPreset("Coral", 0xFFFF6B6B.toInt()),
+            OutlineColorPreset("Magenta", 0xFFFF2D95.toInt()),
+            OutlineColorPreset("Violet", 0xFFA855F7.toInt()),
+            OutlineColorPreset("Silver", 0xFFCBD5E1.toInt()),
+            OutlineColorPreset("Stealth Gray", 0xFF64748B.toInt())
+        )
 
         @Suppress("DEPRECATION")
         @SuppressLint("WorldReadableFiles")
@@ -86,7 +141,6 @@ data class BezelConfig(
                 )
                 worldReadable to true
             } catch (_: SecurityException) {
-                // Occurs if module is not yet activated in LSPosed Manager
                 context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) to false
             }
         }
@@ -102,6 +156,10 @@ data class BezelConfig(
                 bulgeSpreadDp = prefs.getFloat(KEY_BULGE_SPREAD_DP, 96f),
                 springSpeed = prefs.getFloat(KEY_SPRING_SPEED, 1.0f),
                 showRimHighlight = prefs.getBoolean(KEY_RIM_HIGHLIGHT, true),
+                rimColorArgb = prefs.getInt(KEY_RIM_COLOR, DEFAULT_RIM_COLOR_ARGB),
+                rimThicknessDp = prefs.getFloat(KEY_RIM_THICKNESS_DP, DEFAULT_RIM_THICKNESS_DP),
+                rimOpacity = prefs.getFloat(KEY_RIM_OPACITY, DEFAULT_RIM_OPACITY),
+                rimGlowDp = prefs.getFloat(KEY_RIM_GLOW_DP, DEFAULT_RIM_GLOW_DP),
                 hapticTick = prefs.getBoolean(KEY_HAPTIC_TICK, false)
             ).sanitized()
         }
@@ -118,8 +176,21 @@ data class BezelConfig(
                 .putFloat(KEY_BULGE_SPREAD_DP, clean.bulgeSpreadDp)
                 .putFloat(KEY_SPRING_SPEED, clean.springSpeed)
                 .putBoolean(KEY_RIM_HIGHLIGHT, clean.showRimHighlight)
+                .putInt(KEY_RIM_COLOR, clean.rimColorArgb)
+                .putFloat(KEY_RIM_THICKNESS_DP, clean.rimThicknessDp)
+                .putFloat(KEY_RIM_OPACITY, clean.rimOpacity)
+                .putFloat(KEY_RIM_GLOW_DP, clean.rimGlowDp)
                 .putBoolean(KEY_HAPTIC_TICK, clean.hapticTick)
                 .apply()
+        }
+
+        fun sendReloadBroadcast(context: Context, config: BezelConfig) {
+            val intent = Intent(ACTION_RELOAD_CONFIG).apply {
+                setPackage(SYSTEMUI_PACKAGE)
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                config.writeToIntent(this)
+            }
+            context.sendBroadcast(intent)
         }
 
         fun loadFromXSharedPreferences(): BezelConfig {
@@ -143,6 +214,10 @@ data class BezelConfig(
                 bulgeSpreadDp = intent.getFloatExtra(KEY_BULGE_SPREAD_DP, fallback.bulgeSpreadDp),
                 springSpeed = intent.getFloatExtra(KEY_SPRING_SPEED, fallback.springSpeed),
                 showRimHighlight = intent.getBooleanExtra(KEY_RIM_HIGHLIGHT, fallback.showRimHighlight),
+                rimColorArgb = intent.getIntExtra(KEY_RIM_COLOR, fallback.rimColorArgb),
+                rimThicknessDp = intent.getFloatExtra(KEY_RIM_THICKNESS_DP, fallback.rimThicknessDp),
+                rimOpacity = intent.getFloatExtra(KEY_RIM_OPACITY, fallback.rimOpacity),
+                rimGlowDp = intent.getFloatExtra(KEY_RIM_GLOW_DP, fallback.rimGlowDp),
                 hapticTick = intent.getBooleanExtra(KEY_HAPTIC_TICK, fallback.hapticTick)
             ).sanitized()
         }
