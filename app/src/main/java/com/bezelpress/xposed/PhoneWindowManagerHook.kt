@@ -72,8 +72,7 @@ object PhoneWindowManagerHook {
 
         val action = event.action
         if (action != KeyEvent.ACTION_DOWN &&
-            action != KeyEvent.ACTION_UP &&
-            action != KeyEvent.ACTION_CANCEL
+            action != KeyEvent.ACTION_UP
         ) {
             return
         }
